@@ -7,8 +7,13 @@ channels are clearly distinguishable when played as stereo.
 
 Output: samples/L/000001.pcm ... samples/R/000012.pcm
 Format: 16000 Hz, 16-bit little-endian mono, 1 second per segment.
+
+``--variant`` additionally writes an older session's set to
+samples/old/{L,R} with the melody transposed down an octave, so a
+reproduction can tell the two sessions apart by ear.
 """
 
+import argparse
 import math
 import os
 import struct
@@ -17,7 +22,6 @@ import sys
 SAMPLE_RATE = 16000
 SEGMENT_SECONDS = 1.0
 N_SEGMENTS = 12
-OUT_DIR = sys.argv[1] if len(sys.argv) > 1 else "samples"
 
 # A minor-ish melody, one note per segment (Hz). 0 = short rest.
 MELODY = [440.0, 523.25, 587.33, 659.25, 783.99, 659.25,
@@ -43,21 +47,35 @@ def tone(freq: float, seconds: float, tremolo: bool = False) -> bytes:
     return bytes(out)
 
 
-def main() -> None:
+def write_set(out_dir: str, melody: list[float]) -> None:
     for track in ("L", "R"):
-        os.makedirs(os.path.join(OUT_DIR, track), exist_ok=True)
-    for idx, freq in enumerate(MELODY, start=1):
-        left = tone(freq, SEGMENT_SECONDS) if freq else bytes(int(SAMPLE_RATE * SEGMENT_SECONDS) * 2)
+        os.makedirs(os.path.join(out_dir, track), exist_ok=True)
+    for idx, freq in enumerate(melody, start=1):
+        left = (tone(freq, SEGMENT_SECONDS) if freq
+                else bytes(int(SAMPLE_RATE * SEGMENT_SECONDS) * 2))
         harmony = freq * (3.0 / 4.0) if freq else 0.0  # perfect fourth below
-        right = tone(harmony, SEGMENT_SECONDS, tremolo=True) if harmony else bytes(int(SAMPLE_RATE * SEGMENT_SECONDS) * 2)
+        right = (tone(harmony, SEGMENT_SECONDS, tremolo=True) if harmony
+                 else bytes(int(SAMPLE_RATE * SEGMENT_SECONDS) * 2))
         name = f"{idx:06d}.pcm"
-        with open(os.path.join(OUT_DIR, "L", name), "wb") as f:
+        with open(os.path.join(out_dir, "L", name), "wb") as f:
             f.write(left)
-        with open(os.path.join(OUT_DIR, "R", name), "wb") as f:
+        with open(os.path.join(out_dir, "R", name), "wb") as f:
             f.write(right)
-    print(f"wrote {N_SEGMENTS} segments x 2 tracks to {OUT_DIR}/{{L,R}} "
+    print(f"wrote {len(melody)} segments x 2 tracks to {out_dir}/{{L,R}} "
           f"({SAMPLE_RATE} Hz, 16-bit, {SEGMENT_SECONDS}s each)")
 
 
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("out", nargs="?", default="samples")
+    ap.add_argument("--variant", action="store_true",
+                    help="also write samples/old (melody an octave lower)")
+    args = ap.parse_args()
+    write_set(args.out, MELODY)
+    if args.variant:
+        write_set(os.path.join(args.out, "old"),
+                  [f * 0.5 if f else 0.0 for f in MELODY])
+
+
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -52,6 +52,16 @@ $("play").onclick = async () => {
     const resp = await fetch(`/sessions/${s}/mix?start=${start}`);
     const next = resp.headers.get("X-Mix-Next-Segment");
     const miss = resp.headers.get("X-Mix-Next-Missing-Channels");
+    if (resp.status === 503) {
+      let body = {};
+      try { body = await resp.json(); } catch (e) { /* ignore */ }
+      const rec = (body.recovery && body.recovery.state) || "recovering";
+      const secs = (resp.headers.get("Retry-After") || "1");
+      info.innerHTML = `会话正在从 WAL 恢复（状态：${rec}），本段暂无结果；` +
+        `约 ${secs} 秒后会自动重试。其他会话不受影响，可先切换到别的会话点播。`;
+      setTimeout(() => $("play").click(), Math.max(1, +secs) * 1000);
+      return;
+    }
     if (resp.status === 404) {
       const body = await resp.json();
       info.innerHTML = `从第 ${start} 段起暂无连续齐备的片段。\n` +
@@ -77,6 +87,16 @@ async function refresh() {
   try {
     const r = await fetch(`/sessions/${s}/status`);
     const st = await r.json();
+    if (st.state !== "ready" || !st.tracks) {
+      const rec = st.recovery || {};
+      const ms = rec.duration_ms != null ? `${rec.duration_ms} ms` : "进行中…";
+      $("spec").textContent =
+        `会话「${s}」正在恢复 WAL（状态：${st.state}，耗时 ${ms}）。` +
+        `恢复完成后自动显示网格；期间其他会话不受影响。`;
+      $("grid").innerHTML = "";
+      $("summary").textContent = "恢复中…";
+      return;
+    }
     $("spec").textContent =
       `规格：${st.spec.sample_rate} Hz / 16bit / 每段 ${st.spec.segment_seconds}s ` +
       `= ${st.spec.segment_bytes} 字节 · WAL 有效 ${st.wal.valid_bytes} 字节` +

@@ -7,7 +7,16 @@ services:
       SAMPLE_RATE: "16000"        # 两轨统一规格：采样率
       SEGMENT_SECONDS: "1"        # 每段时长（定长）
       DATA_DIR: /data
-      ENABLE_DEBUG_CRASH: "1"     # 开启 /debug/crash 用于断电复现，生产置 0
+      # 收片/点播请求最多等「本会话自己的」WAL 恢复多久，超时即 503。
+      # 任何会话都不会等别的会话，旧场次再慢也拖不住正在收片的场次。
+      RECOVERY_WAIT_MS: "250"
+      ENABLE_DEBUG_CRASH: "1"     # /debug/crash：写半条记录后断电退出
+      # 并发复现用的确定性慢恢复：只让名字匹配的会话在扫描前先睡一会儿，
+      # 模拟超大 WAL 的重放耗时，便于在网页和脚本里观察两场互不影响。
+      # 生产环境请把下面三项都设为空/0 并关闭调试接口。
+      ENABLE_DEBUG_RECOVERY: "1"
+      DEBUG_SLOW_SESSION: "old_20261207"
+      DEBUG_RECOVERY_DELAY_MS: "4000"
     volumes:
       - pcm-data:/data            # WAL 持久化，重启不丢
     restart: unless-stopped       # 崩溃/断电后自动拉起，触发 WAL 恢复
